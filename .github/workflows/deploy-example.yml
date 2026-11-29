@@ -1,0 +1,51 @@
+name: Verify and deploy example API
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: example-api-main
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, linux, x64, albatross-example-api]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the pushed commit
+        env:
+          PROJECT_NAME: Example API CI
+          DATABASE_URL: postgresql://check:check@127.0.0.1:1/check
+          PGCONNECT_TIMEOUT: "3"
+          FIRST_SUPERUSER: check@example.net
+          FIRST_SUPERUSER_PASSWORD: example-ci-fixture
+          SECRET_KEY: example-ci-fixture
+          ALBATROSS_NODE_ID: example-ci
+          ALBATROSS_RELEASE: ${{ github.sha }}
+        run: |
+          uv sync --locked
+          uv run --no-sync ruff check app/api/routes/utils.py app/core/config.py
+          uv run --no-sync alembic heads
+          uv run --no-sync python scripts/check-release.py
+      - name: Deploy the verified source to running API nodes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
+            echo "A newer main commit is queued."
+            exit 0
+          fi
+          {
+            curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=albatross-example-deploy" | jq -er .value
+            git archive --format=tar.gz "$GITHUB_SHA" app alembic.ini pyproject.toml uv.lock
+          } | ssh -F /etc/albatross-actions/ssh-config albatross-release "$GITHUB_SHA"

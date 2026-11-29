@@ -1,7 +1,12 @@
-from fastapi import APIRouter, Depends
+from hashlib import sha256
+
+from fastapi import APIRouter, Depends, Response
 from pydantic.networks import EmailStr
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.deps import get_current_active_superuser
+from app.core.config import settings
+from app.core.db import engine
 from app.models import Message
 from app.utils import generate_test_email, send_email
 
@@ -27,5 +32,36 @@ def test_email(email_to: EmailStr) -> Message:
 
 
 @router.get("/health-check/")
-async def health_check() -> bool:
+async def health_check(response: Response) -> bool:
+    if settings.ALBATROSS_NODE_ID:
+        response.headers["X-Albatross-Node"] = sha256(settings.ALBATROSS_NODE_ID.encode()).hexdigest()[:24]
+        response.headers["Cache-Control"] = "no-store"
+    if settings.ALBATROSS_RELEASE:
+        response.headers["X-Albatross-Release"] = settings.ALBATROSS_RELEASE
+        response.headers["Cache-Control"] = "no-store"
+    return True
+
+
+@router.get("/db-readiness/")
+def database_readiness(response: Response) -> bool:
+    response.headers["Cache-Control"] = "no-store"
+    if settings.ALBATROSS_NODE_ID:
+        response.headers["X-Albatross-Node"] = sha256(settings.ALBATROSS_NODE_ID.encode()).hexdigest()[:24]
+
+    ready = False
+    try:
+        with engine.begin() as connection:
+            connection.exec_driver_sql("SET LOCAL statement_timeout = '1500ms'")
+            address, recovering, _ = connection.exec_driver_sql(
+                "SELECT host(inet_server_addr()), pg_is_in_recovery(), EXISTS (SELECT 1 FROM public.item)"
+            ).one()
+        ready = not recovering
+    except SQLAlchemyError:
+        address = None
+
+    if not ready:
+        response.status_code = 503
+        response.headers["X-Albatross-Database"] = "unavailable"
+        return False
+    response.headers["X-Albatross-Database"] = sha256(address.encode()).hexdigest()[:24] if address else "unidentified"
     return True
