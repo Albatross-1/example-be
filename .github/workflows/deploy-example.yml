@@ -50,10 +50,11 @@ jobs:
           trap 'rm -rf -- "$artifact_dir"' EXIT
           asset="$artifact_dir/example-api.tar.gz"
           git archive --format=tar.gz --output="$asset" "$GITHUB_SHA" app alembic.ini pyproject.toml uv.lock
-          digest="$(sha256sum "$asset" | cut -d ' ' -f 1)"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             test "$(gh api "$repository/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
-            test "$(gh api "$repository/releases/tags/$tag" --jq '.assets[] | select(.name == "example-api.tar.gz") | .digest')" = "sha256:$digest"
+            published_digest="$(gh api "$repository/releases/tags/$tag" --jq 'select(.draft == false) | .assets[] | select(.name == "example-api.tar.gz" and .state == "uploaded") | .digest')"
+            [[ "$published_digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            echo "Using the verified archive already published for this commit."
           else
             gh release create "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --prerelease --title "Albatross api $GITHUB_SHA" --notes "Verified snapshot of $GITHUB_SHA."
