@@ -5,7 +5,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
 
 concurrency:
@@ -35,6 +35,29 @@ jobs:
           uv run --no-sync ruff check app/api/routes/utils.py app/core/config.py
           uv run --no-sync alembic heads
           uv run --no-sync python scripts/check-release.py
+      - name: Publish the verified api archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repository="repos/$GITHUB_REPOSITORY"
+          if [[ "$(gh api "$repository/git/ref/heads/main" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
+            echo "A newer main commit is queued."
+            exit 0
+          fi
+          tag="albatross-build-$GITHUB_SHA"
+          artifact_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$artifact_dir"' EXIT
+          asset="$artifact_dir/example-api.tar.gz"
+          git archive --format=tar.gz --output="$asset" "$GITHUB_SHA" app alembic.ini pyproject.toml uv.lock
+          digest="$(sha256sum "$asset" | cut -d ' ' -f 1)"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            test "$(gh api "$repository/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+            test "$(gh api "$repository/releases/tags/$tag" --jq '.assets[] | select(.name == "example-api.tar.gz") | .digest')" = "sha256:$digest"
+          else
+            gh release create "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --prerelease --title "Albatross api $GITHUB_SHA" --notes "Verified snapshot of $GITHUB_SHA."
+          fi
       - name: Deploy the verified source to running API nodes
         env:
           GH_TOKEN: ${{ github.token }}

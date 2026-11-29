@@ -27,6 +27,8 @@ API 문서 주소는 `http://localhost:8000/docs`입니다. React 앱은
 
 ## 테스트와 배포
 
+GitHub Actions로 API를 갱신하려면 `main`에 푸시합니다. 검증을 통과한 API 소스와 `uv.lock`은 비공개 GitHub 릴리스에 커밋별로 저장됩니다. 새 스택의 API EC2는 해당 파일의 SHA-256을 확인한 뒤 잠금 파일대로 의존성을 설치합니다.
+
 테스트는 데이터를 생성하고 정리하므로 `DATABASE_URL`을 전용 테스트 DB로 설정한 뒤
 마이그레이션을 먼저 실행하고 `uv run pytest`를 실행합니다.
 
