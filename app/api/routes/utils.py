@@ -52,10 +52,12 @@ def database_readiness(response: Response) -> bool:
     try:
         with engine.begin() as connection:
             connection.exec_driver_sql("SET LOCAL statement_timeout = '1500ms'")
-            address, recovering, _ = connection.exec_driver_sql(
-                "SELECT host(inet_server_addr()), pg_is_in_recovery(), EXISTS (SELECT 1 FROM public.item)"
+            address, writable, _ = connection.exec_driver_sql(
+                "SELECT host(inet_server_addr()), "
+                "NOT (pg_is_in_recovery() OR current_setting('transaction_read_only')::boolean), "
+                "EXISTS (SELECT 1 FROM public.item)"
             ).one()
-        ready = not recovering
+        ready = writable
     except SQLAlchemyError:
         address = None
 

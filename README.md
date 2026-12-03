@@ -10,6 +10,7 @@ Python 3.14, uv, PostgreSQL을 준비합니다. PostgreSQL에 이 앱 전용 DB�
 생성합니다. `.env.example`을 `.env`로 복사하고 다음 값을 채웁니다.
 
 - `DATABASE_URL`은 `postgresql://사용자:비밀번호@호스트:5432/DB이름` 형식입니다.
+- Patroni를 쓰는 AWS 스택에서는 사설 `db-writer.*` 주소를 사용하고 `DATABASE_REQUIRE_WRITER=true`를 설정합니다. 이 모드에서는 연결 풀이 읽기 전용으로 전환된 연결을 폐기합니다. ALB의 `/api/v1/utils/db-readiness/`는 앱 테이블을 읽을 수 있는 쓰기 노드에 연결된 경우에만 200을 반환합니다.
 - `SECRET_KEY`는 임의로 생성한 키를 설정합니다.
 - `FIRST_SUPERUSER`와 `FIRST_SUPERUSER_PASSWORD`는 최초 관리자 계정에 사용합니다.
 

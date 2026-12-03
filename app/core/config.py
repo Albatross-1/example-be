@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     ALBATROSS_RELEASE: str | None = None
     SENTRY_DSN: HttpUrl | None = None
     DATABASE_URL: PostgresDsn
+    DATABASE_REQUIRE_WRITER: bool = False
 
     @field_validator("DATABASE_URL", mode="before")
     @classmethod
