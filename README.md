@@ -4,6 +4,14 @@
 React 앱은 [example-fe](https://github.com/Albatross-1/example-fe)에 있고,
 이 API는 별도로 실행 중인 PostgreSQL에 연결합니다. 원본 라이선스는 [LICENSE](LICENSE)에 있습니다.
 
+## 요청 로그
+
+Uvicorn으로 실행하면 API가 요청을 받은 시각을 한국 시간(+09:00)으로 기록합니다. 응답을 시작할 때 요청마다 한 줄을 남깁니다.
+
+```
+127.0.0.1:5000 - - [2026-12-12 21:07:38.123+09:00] "GET /api/v1/items/ HTTP/1.1" 200 OK
+```
+
 ## 로컬 실행
 
 Python 3.14, uv, PostgreSQL을 준비합니다. PostgreSQL에 이 앱 전용 DB와 사용자를
