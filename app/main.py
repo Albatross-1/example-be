@@ -4,6 +4,7 @@ from fastapi.routing import APIRoute
 from starlette.middleware.cors import CORSMiddleware
 
 from app.api.main import api_router
+from app.core.access_log import RequestTimeMiddleware, configure_access_log
 from app.core.config import settings
 
 
@@ -28,4 +29,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+configure_access_log()
+app.add_middleware(RequestTimeMiddleware)
 app.include_router(api_router, prefix=settings.API_V1_STR)
