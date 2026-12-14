@@ -35,7 +35,9 @@ API 문서 주소는 `http://localhost:8000/docs`입니다. React 앱은
 
 ## 테스트와 배포
 
-GitHub Actions로 API를 갱신하려면 `main`에 푸시합니다. 검증을 통과한 API 소스와 `uv.lock`은 비공개 GitHub 릴리스에 커밋별로 저장됩니다. 새 스택의 API EC2는 해당 파일의 SHA-256을 확인한 뒤 잠금 파일대로 의존성을 설치합니다.
+PR을 `main`에 병합하면 GitHub Actions가 FastAPI 빌드를 검증하고 공개 릴리스에 `example-api.tar.gz`를 올립니다.
+Albatross 관리 화면에서 해당 VPC의 FastAPI 자동 배포를 켜면 관리 VM이 이 파일을 받아 가동 중인 FastAPI 서버에 적용합니다.
+AWS 인증과 SSH 키는 팀원 각자의 관리 VM에 둡니다.
 
 테스트는 데이터를 생성하고 정리하므로 `DATABASE_URL`을 전용 테스트 DB로 설정한 뒤
 마이그레이션을 먼저 실행하고 `uv run pytest`를 실행합니다.

@@ -1,25 +1,32 @@
-name: Verify and deploy example API
+name: Verify and publish example FastAPI
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 concurrency:
-  group: example-api-main
+  group: example-api-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    runs-on: [self-hosted, linux, x64, albatross-example-api]
-    timeout-minutes: 45
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version-file: .python-version
+      - run: python -m pip install uv==0.10.7
       - name: Verify the pushed commit
         env:
           PROJECT_NAME: Example API CI
@@ -35,7 +42,28 @@ jobs:
           uv run --no-sync ruff check app/api/routes/utils.py app/core/config.py
           uv run --no-sync alembic heads
           uv run --no-sync python scripts/check-release.py
-      - name: Publish the verified api archive
+          git archive --format=tar.gz --output=example-api.tar.gz "$GITHUB_SHA" app alembic.ini pyproject.toml uv.lock
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: build
+          path: example-api.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: build
+      - name: Publish the verified main revision
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -46,30 +74,11 @@ jobs:
             exit 0
           fi
           tag="albatross-build-$GITHUB_SHA"
-          artifact_dir="$(mktemp -d)"
-          trap 'rm -rf -- "$artifact_dir"' EXIT
-          asset="$artifact_dir/example-api.tar.gz"
-          git archive --format=tar.gz --output="$asset" "$GITHUB_SHA" app alembic.ini pyproject.toml uv.lock
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            test "$(gh api "$repository/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
-            published_digest="$(gh api "$repository/releases/tags/$tag" --jq 'select(.draft == false) | .assets[] | select(.name == "example-api.tar.gz" and .state == "uploaded") | .digest')"
-            [[ "$published_digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-            echo "Using the verified archive already published for this commit."
-          else
+          asset="example-api.tar.gz"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --prerelease --title "Albatross api $GITHUB_SHA" --notes "Verified snapshot of $GITHUB_SHA."
           fi
-      - name: Deploy the verified source to running API nodes
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
-            echo "A newer main commit is queued."
-            exit 0
-          fi
-          {
-            curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=albatross-example-deploy" | jq -er .value
-            git archive --format=tar.gz "$GITHUB_SHA" app alembic.ini pyproject.toml uv.lock
-          } | ssh -F /etc/albatross-actions/ssh-config albatross-release "$GITHUB_SHA"
+          test "$(gh api "$repository/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          gh api "$repository/releases/tags/$tag" | jq -e --arg name "$asset" '
+            .draft == false and ([.assets[] | select(.name == $name and .state == "uploaded" and (.digest | startswith("sha256:")))] | length == 1)'
